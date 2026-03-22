@@ -646,24 +646,36 @@ def extract_ome_physical_sizes(
 def read_acquisition_parameters(
     base_path: Path,
 ) -> Tuple[Optional[float], Optional[float]]:
-    """Read pixel size and dz from acquisition parameters JSON file.
+    """Read pixel size and dz from acquisition parameters.
 
-    Supports both "acquisition_parameters.json" and "acquisition parameters.json".
-    Can compute pixel size from sensor_pixel_size_um and objective magnification.
+    Supports JSON sidecars or unified ``acquisition.yaml`` (rebuilt to the legacy flat shape).
 
     Returns:
         Tuple of (pixel_size_um, dz_um). None if not found.
     """
-    # Try both filename variants
     params_file = base_path / "acquisition_parameters.json"
     if not params_file.exists():
         params_file = base_path / "acquisition parameters.json"
-    if not params_file.exists():
+    params = None
+    if params_file.exists():
+        try:
+            with open(params_file, "r") as f:
+                params = json.load(f)
+        except Exception as e:
+            logger.debug("Failed to read acquisition parameters JSON: %s", e)
+            return None, None
+    elif (base_path / "acquisition.yaml").exists():
+        try:
+            from control.core.acquisition_metadata_helpers import load_legacy_acquisition_parameters_flat
+
+            params = load_legacy_acquisition_parameters_flat(str(base_path))
+        except Exception as e:
+            logger.debug("Failed to read acquisition.yaml-derived parameters: %s", e)
+            return None, None
+    else:
         return None, None
 
     try:
-        with open(params_file, "r") as f:
-            params = json.load(f)
 
         pixel_size = None
         dz = None
@@ -735,7 +747,7 @@ def read_acquisition_parameters(
         return pixel_size, dz
 
     except Exception as e:
-        logger.debug("Failed to read acquisition parameters: %s", e)
+        logger.debug("Failed to parse acquisition parameters: %s", e)
         return None, None
 
 
